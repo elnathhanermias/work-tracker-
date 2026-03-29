@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Work Tracker</title>
+
+  <style>
+    body {
+      background: #1f2937;
+      font-family: Arial;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+      color: white;
+    }
+
+    .card {
+      background: #111827;
+      padding: 30px;
+      border-radius: 15px;
+      width: 400px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+
+    input {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: none;
+      margin-bottom: 10px;
+    }
+
+    button {
+      padding: 10px 15px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      margin: 5px;
+    }
+
+    #startBtn { background: #ef4444; color: white; }
+    #stopBtn { background: #3b82f6; color: white; }
+    #clearBtn { background: #374151; color: white; }
+    #addTaskBtn { background: #6366f1; color: white; }
+
+    #logoutBtn {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: #ef4444;
+      color: white;
+    }
+
+    #tasks div {
+      background: #1f2937;
+      padding: 10px;
+      margin: 8px 0;
+      border-radius: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .footer {
+  position: fixed;
+  bottom: 10px;
+  width: 100%;
+  text-align: center;
+  color: #aaa;
+  font-size: 13px;
+  opacity: 0.7;
+  letter-spacing: 0.5px;
+}
+  </style>
+</head>
+
+<body>
+
+<button id="logoutBtn" onclick="logout()">Logout</button>
+
+<div class="card" id="loginPage">
+  <h2>Work Tracker</h2>
+  <h3>Login</h3>
+  <input id="username" placeholder="Enter username" onkeydown="if(event.key==='Enter') login()">
+  <button onclick="login()">Login</button>
+</div>
+
+<div class="card" id="appPage" style="display:none;">
+
+  <h2>Work Tracker</h2>
+
+  <button id="startBtn" onclick="startWork()">Start Work</button>
+  <button id="stopBtn" onclick="stopWork()">Stop Work</button>
+  <button onclick="loadSessions()">Show Work History</button>
+  <button id="clearBtn" onclick="clearHistory()">Clear History</button>
+
+  <p id="status">Status: Offline 🔴</p>
+  <p id="timer">Working for: 00:00:00</p>
+
+  <hr>
+
+  <h2 id="addTaskTitle">Add Task</h2>
+  <input id="taskInput" placeholder="Enter task" onkeydown="if(event.key==='Enter') addTask()">
+  <button id="addTaskBtn" onclick="addTask()">Add Task</button>
+
+  <h2>Tasks</h2>
+  <div id="tasks"></div>
+
+  <div id="history"></div>
+
+</div>
+
+<script>
+let role = null;
+
+// ===== LOGIN =====
+function login() {
+  const username = document.getElementById("username").value;
+
+  if (username === "ermias") role = "admin";
+  else if (username === "elnathan") role = "worker";
+  else return alert("Invalid username");
+
+  localStorage.setItem("userRole", role);
+
+  loginPage.style.display = "none";
+  appPage.style.display = "block";
+
+  updateUI();
+  loadTasks();
+}
+
+// ===== AUTO LOGIN =====
+function checkLogin() {
+  const saved = localStorage.getItem("userRole");
+
+  if (saved) {
+    role = saved;
+
+    loginPage.style.display = "none";
+    appPage.style.display = "block";
+
+    updateUI();
+    loadTasks();
+  }
+}
+
+// ===== LOGOUT =====
+function logout() {
+  localStorage.clear();
+  location.reload();
+}
+
+// ===== UI CONTROL =====
+function updateUI() {
+  if (role === "admin") {
+    startBtn.style.display = "none";
+    stopBtn.style.display = "none";
+
+    taskInput.style.display = "block";
+    addTaskBtn.style.display = "block";
+    addTaskTitle.style.display = "block";
+
+    clearBtn.style.display = "inline-block"; // admin sees
+
+  } else {
+    startBtn.style.display = "inline-block";
+    stopBtn.style.display = "inline-block";
+
+    taskInput.style.display = "none";
+    addTaskBtn.style.display = "none";
+    addTaskTitle.style.display = "none";
+
+    clearBtn.style.display = "none"; // worker hidden
+  }
+}
+
+// ===== LIVE TIMER + STATUS =====
+setInterval(async () => {
+  try {
+    const res = await fetch("/live-time");
+    const data = await res.json();
+
+    // STATUS
+    document.getElementById("status").innerText =
+      data.status === "online"
+        ? "Status: Online 🟢"
+        : "Status: Offline 🔴";
+
+    // TIMER
+    if (data.status === "online" && data.startTime) {
+      const start = new Date(data.startTime);
+      const now = new Date();
+      const diff = now - start;
+
+      const s = Math.floor(diff / 1000) % 60;
+      const m = Math.floor(diff / 60000) % 60;
+      const h = Math.floor(diff / 3600000);
+
+      document.getElementById("timer").innerText =
+        `Working for: ${h.toString().padStart(2,'0')}:` +
+        `${m.toString().padStart(2,'0')}:` +
+        `${s.toString().padStart(2,'0')}`;
+    } else {
+      document.getElementById("timer").innerText =
+        "Working for: 00:00:00";
+    }
+
+  } catch (err) {
+    console.log("live timer error");
+  }
+}, 1000);
+
+// ===== WORK =====
+async function startWork() {
+  await fetch("/start-work", { method: "POST" });
+}
+
+async function stopWork() {
+  await fetch("/stop-work", { method: "POST" });
+}
+
+// ===== TASKS =====
+async function addTask() {
+  let task = taskInput.value;
+  if (!task) return;
+
+  await fetch("/add-task", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({task})
+  });
+
+  taskInput.value="";
+  loadTasks();
+}
+
+async function loadTasks() {
+  const res = await fetch("/tasks");
+  const tasks = await res.json();
+
+  let html = "";
+
+  tasks.forEach(t => {
+    html += `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:10px;padding:10px;border:1px solid #444;border-radius:8px;">
+
+        <span style="display:flex;align-items:center;gap:10px;">
+          ${role === "worker" ? `
+            <input type="checkbox"
+              onchange="toggleTask(${t.id})"
+              ${t.completed ? "checked" : ""}
+            >
+          ` : ""}
+
+          <span style="${t.completed ? 'text-decoration:line-through;opacity:0.5;' : ''}">
+            ${t.task}
+          </span>
+        </span>
+
+        ${role === "admin"
+          ? `<button onclick="deleteTask(${t.id})">❌</button>`
+          : ""
+        }
+      </div>
+    `;
+  });
+
+  document.getElementById("tasks").innerHTML = html;
+}
+
+async function deleteTask(id) {
+  await fetch(`/delete-task/${id}`, { method: "POST" });
+  loadTasks();
+}
+
+async function toggleTask(id) {
+  await fetch(`/toggle-task/${id}`, { method: "POST" });
+  loadTasks();
+}
+
+// ===== HISTORY (FIXED 🔥) =====
+async function loadSessions() {
+  const res = await fetch("/sessions");
+  const sessions = await res.json();
+
+  let html = "<h2>Work History</h2>";
+
+  if (sessions.length === 0) {
+    html += "<p>No history yet</p>";
+  }
+
+  sessions.forEach(s => {
+    const start = new Date(s.start_time);
+    const end = new Date(s.end_time);
+
+    const diff = end - start;
+    const minutes = Math.floor(diff / 60000);
+
+    html += `
+      <div style="margin:10px 0; padding:10px; border:1px solid #444; border-radius:8px;">
+        <strong>${start.toLocaleDateString()}</strong><br>
+        ${start.toLocaleTimeString()} → ${end.toLocaleTimeString()}<br>
+        ⏱ ${minutes} minutes
+      </div>
+    `;
+  });
+
+  document.getElementById("history").innerHTML = html;
+}
+
+async function clearHistory() {
+  await fetch("/clear-history", { method: "POST" });
+  document.getElementById("history").innerHTML = "";
+}
+
+// ===== INIT =====
+checkLogin();
+</script>
+<footer class="footer">
+  © 2026 Prescience Service Support PLC — All Rights Reserved
+</footer>
+</body>
+</html>
